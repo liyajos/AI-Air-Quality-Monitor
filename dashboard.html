@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>AI Air Quality Monitor</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+
+<style>
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+body {
+    font-family: Arial, sans-serif;
+    background: #f0f4f8;
+    padding: 20px;
+}
+
+h1 {
+    text-align: center;
+    color: #2d3748;
+    margin-bottom: 20px;
+}
+
+#clock {
+    text-align: center;
+    color: #888;
+    margin-bottom: 10px;
+}
+
+.cards {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 15px;
+}
+
+.card {
+    background: white;
+    padding: 20px;
+    text-align: center;
+    border-radius: 12px;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+}
+
+.label {
+    color: #777;
+    font-size: 13px;
+}
+
+.value {
+    font-size: 32px;
+    font-weight: bold;
+    color: #2d3748;
+    margin: 8px 0;
+}
+
+.unit {
+    color: #999;
+}
+
+.led {
+    width: 50px;
+    height: 50px;
+    border-radius: 50%;
+    margin: 10px auto;
+}
+
+.green {
+    background: #48bb78;
+    box-shadow: 0 0 12px #48bb78;
+}
+
+.yellow {
+    background: #ecc94b;
+    box-shadow: 0 0 12px #ecc94b;
+}
+
+.red {
+    background: #fc8181;
+    box-shadow: 0 0 12px #fc8181;
+}
+
+#status-text {
+    font-weight: bold;
+}
+
+.charts {
+    margin-top: 20px;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 15px;
+}
+
+.chart-box {
+    background: white;
+    padding: 15px;
+    border-radius: 12px;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+}
+
+canvas {
+    height: 220px !important;
+}
+
+</style>
+</head>
+
+
+<body>
+
+<div id="clock">--:--:--</div>
+
+<h1>AI Air Quality Monitor</h1>
+
+
+<div class="cards">
+
+<div class="card">
+<div class="label">Gas Sensor</div>
+<div class="value" id="gas">--</div>
+<div class="unit">Raw</div>
+</div>
+
+
+<div class="card">
+<div class="label">Temperature</div>
+<div class="value" id="temp">--</div>
+<div class="unit">°C</div>
+</div>
+
+
+<div class="card">
+<div class="label">Humidity</div>
+<div class="value" id="hum">--</div>
+<div class="unit">%</div>
+</div>
+
+
+<div class="card">
+<div class="label">Status</div>
+<div class="led green" id="led"></div>
+<div id="status-text">Normal</div>
+</div>
+
+</div>
+
+
+<div class="charts">
+
+<div class="chart-box">
+<h3>Gas Sensor</h3>
+<canvas id="gasChart"></canvas>
+</div>
+
+
+<div class="chart-box">
+<h3>Z Score</h3>
+<canvas id="zChart"></canvas>
+</div>
+
+
+<div class="chart-box">
+<h3>Temperature</h3>
+<canvas id="tempChart"></canvas>
+</div>
+
+
+<div class="chart-box">
+<h3>Humidity</h3>
+<canvas id="humChart"></canvas>
+</div>
+
+</div>
+
+
+
+<script>
+
+const MAX = 30;
+
+let labels = [];
+let gasData = [];
+let tempData = [];
+let humData = [];
+let zData = [];
+
+
+function createChart(id, label, color) {
+
+    return new Chart(document.getElementById(id), {
+
+        type: "line",
+
+        data: {
+            labels: [],
+            datasets: [{
+                label: label,
+                data: [],
+                borderColor: color,
+                borderWidth: 2,
+                pointRadius: 0,
+                tension: 0.3
+            }]
+        },
+
+        options: {
+            responsive: true,
+            animation: false
+        }
+
+    });
+
+}
+
+
+const gasChart = createChart("gasChart","Gas","#38a169");
+const tempChart = createChart("tempChart","Temp","#e53e3e");
+const humChart = createChart("humChart","Humidity","#3182ce");
+const zChart = createChart("zChart","Z Score","#805ad5");
+
+
+function push(array, value){
+
+    array.push(value);
+
+    if(array.length > MAX)
+        array.shift();
+
+}
+
+
+function updateChart(chart, data){
+
+    chart.data.labels = labels;
+    chart.data.datasets[0].data = data;
+    chart.update();
+
+}
+
+
+async function fetchData(){
+
+    try {
+
+        let response = await fetch("/data");
+
+        let data = await response.json();
+
+
+        document.getElementById("gas").textContent =
+            data.gas;
+
+        document.getElementById("temp").textContent =
+            data.temp.toFixed(1);
+
+        document.getElementById("hum").textContent =
+            data.humidity.toFixed(1);
+
+
+        let led = document.getElementById("led");
+        let status = document.getElementById("status-text");
+
+        if (data.status === "normal") {
+            led.className = "led green";
+        }
+        else if (data.status === "elevated") {
+            led.className = "led yellow";
+        }
+        else if (data.status === "alarm") {
+            led.className = "led red";
+        }
+
+        status.textContent =
+            data.status.toUpperCase();
+
+
+        let time =
+        new Date().toLocaleTimeString();
+
+
+        push(labels,time);
+        push(gasData,data.gas);
+        push(tempData,data.temp);
+        push(humData,data.humidity);
+        push(zData,data.z);
+
+
+        updateChart(gasChart,gasData);
+        updateChart(tempChart,tempData);
+        updateChart(humChart,humData);
+        updateChart(zChart,zData);
+
+
+    }
+
+    catch(error){
+
+        console.log(
+            "Connection error",
+            error
+        );
+
+    }
+
+}
+
+
+setInterval(fetchData,2000);
+
+
+setInterval(function(){
+
+    document.getElementById("clock")
+    .innerHTML =
+    new Date()
+    .toLocaleTimeString();
+
+},1000);
+
+
+fetchData();
+
+</script>
+
+</body>
+
+</html>
